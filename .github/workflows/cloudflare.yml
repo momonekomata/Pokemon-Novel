@@ -104,7 +104,9 @@ jobs:
         if: steps.ready.outputs.ok == 'true'
         run: |
           mkdir -p data
-          stamp="$(sha256sum content/.drive-meta.json | cut -c1-64) ${GITHUB_SHA} $(date -u +%F)"
+          # The text's file dates, plus the loose pages (site-files/ and pages/ folders), which have none.
+          pages="$(cd content && find . -type f \( -path '*/site-files/*' -o -path '*/pages/*' \) -print0 | sort -z | xargs -0 -r sha256sum | sha256sum | cut -c1-64)"
+          stamp="$(sha256sum content/.drive-meta.json | cut -c1-64) ${pages} ${GITHUB_SHA} $(date -u +%F)"
           if [ "${{ github.event_name }}" != "workflow_dispatch" ] && [ -f data/.last-publish ] && [ "$(cat data/.last-publish)" = "$stamp" ]; then
             echo "Nothing changed since the last publish."
             echo "changed=false" >> "$GITHUB_OUTPUT"
