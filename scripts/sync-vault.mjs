@@ -45,7 +45,8 @@ const files = [...rootFiles, ...wikiFiles, ...bookFiles];
 const listAll = (dir, prefix) =>
   readdirSync(join(VAULT, dir), { withFileTypes: true }).flatMap((d) =>
     d.isDirectory() ? listAll(join(dir, d.name), `${prefix}/${d.name}`) : [`${prefix}/${d.name}`]);
-const pageFolders = ["pages", ...findBooks(VAULT).map((b) => `${b.folder}/pages`)].filter((d) => existsSync(join(VAULT, d)));
+// site-files/: published as they are at the top of the site (scripts/build-all.mjs).
+const pageFolders = ["pages", "site-files", ...findBooks(VAULT).map((b) => `${b.folder}/pages`)].filter((d) => existsSync(join(VAULT, d)));
 const pageFiles = pageFolders.flatMap((d) => listAll(d, d)).filter((f) => !f.toLowerCase().endsWith(".md"));
 for (const path of pageFiles) {
   mkdirSync(dirname(join(OUT, path)), { recursive: true });

@@ -78,6 +78,12 @@ reading theme passed on) and listed under "Maps and charts" on that title's Extr
 `<meta name="spoilers-from" content="Chapter 2">` keeps it behind the spoiler shield until that
 chapter has been read.
 
+## Other pages
+
+Files in the text repository's `site-files/` folder are published as they are at the top of the site
+(`site-files/trip/index.html` → `/trip/`), behind the same login. They never replace a file the build
+made.
+
 ## Working locally
 
 ```sh

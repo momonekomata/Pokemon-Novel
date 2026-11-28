@@ -15,8 +15,31 @@ const config = JSON.parse(readFileSync("site.config.json", "utf8"));
 const books = findBooks(CONTENT);
 const build = (env = {}) => execFileSync(process.execPath, ["scripts/build.mjs"], { stdio: "inherit", env: { ...process.env, ...env } });
 
+// Files from the text repository's site-files/ folder go to the top of the site as they are (a page
+// that isn't part of any title, e.g. https://…/trip/ from site-files/trip/index.html). They never
+// replace anything the build made.
+function copySiteFiles() {
+  const dir = join(CONTENT, "site-files");
+  if (!existsSync(dir)) return;
+  const walk = (rel) => readdirSync(join(dir, rel), { withFileTypes: true }).flatMap((d) => {
+    const r = rel ? `${rel}/${d.name}` : d.name;
+    return d.isDirectory() ? walk(r) : [r];
+  });
+  let copied = 0;
+  for (const rel of walk("")) {
+    if (/\.md$/i.test(rel)) continue;
+    const dest = join(OUT, rel);
+    if (existsSync(dest)) { console.warn(`site-files/${rel}: the site already has a file there; not copied.`); continue; }
+    mkdirSync(join(dest, ".."), { recursive: true });
+    cpSync(join(dir, rel), dest);
+    copied++;
+  }
+  console.log(`Site files: ${copied} copied to the top of the site.`);
+}
+
 if (!books.length) {
   build();
+  copySiteFiles();
   process.exit(0);
 }
 
@@ -137,4 +160,5 @@ const redirects = readdirSync(join(OUT, mainId), { withFileTypes: true })
   .map((d) => (d.isDirectory() ? `/${d.name}/* /${mainId}/${d.name}/:splat 301` : `/${d.name} /${mainId}/${d.name} 301`));
 writeFileSync(join(OUT, "_redirects"), redirects.join("\n") + "\n");
 
+copySiteFiles();
 console.log(`\nShelf: ${shelf.length} titles; ${redirects.length} redirects from the main title's old addresses.`);
