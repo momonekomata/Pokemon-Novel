@@ -12,16 +12,32 @@
   const foldKeep = (s) => [...s.normalize("NFC")].map((ch) => fold(ch)[0] || ch).join("");
   const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-  let index = null;
-  async function load() {
-    if (index) return index;
-    status.textContent = "Loading…";
-    const data = await (await fetch("search-index.json")).json();
-    index = data.map((d) => {
-      const text = d.x.normalize("NFC");
-      return { ...d, text, folded: foldKeep(text), foldedTitle: foldKeep(d.t) };
-    });
-    return index;
+  // The index is downloaded once (it can be several MB), starting as soon as the page opens, so a
+  // search typed while it's still on its way waits for that one download instead of starting more.
+  let loading = null;
+  function load() {
+    loading ??= (async () => {
+      const res = await fetch("search-index.json");
+      const text = await res.text();
+      // A login page instead of the index: the site's sign-in has run out since this page was opened.
+      if (res.redirected && !/search-index\.json/.test(res.url)) throw new Error("signed-out");
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      let data;
+      try { data = JSON.parse(text); } catch (e) { throw new Error(/<html/i.test(text) ? "signed-out" : "unreadable"); }
+      return data.map((d) => {
+        const body = String(d.x || "").normalize("NFC");
+        return { ...d, text: body, folded: foldKeep(body), foldedTitle: foldKeep(d.t || "") };
+      });
+    })().catch((e) => { loading = null; throw e; }); // a failed download can be tried again
+    return loading;
+  }
+
+  function showLoadError(e) {
+    const signedOut = e.message === "signed-out" || e instanceof TypeError; // TypeError: the request itself failed
+    status.innerHTML = (signedOut
+      ? "Couldn't load the search index. If this page has been open a while, your sign-in may have run out: reload the page to sign in again."
+      : `Couldn't load the search index (${esc(e.message)}).`) + ' <button type="button" class="btn btn-ghost search-retry">Try again</button>';
+    status.querySelector(".search-retry").addEventListener("click", run);
   }
 
   const terms = (q) => {
@@ -51,7 +67,18 @@
     history.replaceState(null, "", q ? `?q=${encodeURIComponent(q)}` : location.pathname);
     const ts = terms(q);
     if (!ts.length) { list.innerHTML = ""; status.textContent = ""; return; }
-    const data = await load();
+    let data;
+    const waiting = setTimeout(() => { status.textContent = "Loading the search index…"; }, 120);
+    const slow = setTimeout(() => { status.textContent = "Still loading the search index. It's large, so this can take a moment on a slow connection…"; }, 6000);
+    try {
+      data = await load();
+    } catch (e) {
+      if (input.value.trim() === q) showLoadError(e);
+      return;
+    } finally {
+      clearTimeout(waiting);
+      clearTimeout(slow);
+    }
     if (input.value.trim() !== q) return; // a newer search is on its way
     const hits = [];
     for (const e of data) {
@@ -84,6 +111,7 @@
   }
 
   input.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(run, 150); });
+  load().catch(() => {}); // start downloading now; a search shows the error if it failed
   const q = new URLSearchParams(location.search).get("q");
   if (q) { input.value = q; run(); }
 })();
