@@ -374,6 +374,51 @@ const appearsAttr = (p) => {
   return slugs?.length ? ` data-appears="${slugs.join(" ")}"` : "";
 };
 
+// A character page's "> " summary line can give a secret away, so readers get it only once it's
+// revealed: from the chapter on the page's "- Reveal:" line, else from the character's first appearance,
+// and not at all while the character hasn't appeared. An "- Intro:" (or "**Reader summary:**") line is
+// written for readers and is never held back. Elements carrying data-reveal stay blurred until then
+// (assets/reader.js); with the spoiler shield off, everything shows.
+const UNREVEALED = "unrevealed"; // no chapter: never counts as read
+const gatedSummary = (p) => !!p && p.section === "characters" && !isOverview(p) && !p.readerSummary && !!p.summary;
+const revealMemo = new Map();
+function revealSlugs(p) {
+  if (!revealMemo.has(p.path)) {
+    let slugs = null;
+    if (p.reveal) {
+      const s = chapterRef(p.reveal);
+      if (s) slugs = [s];
+      else console.warn(`${p.path}: "Reveal: ${p.reveal}" doesn't name a chapter; using the first appearance.`);
+    }
+    revealMemo.set(p.path, slugs || (appearances.get(p.slug)?.length ? appearances.get(p.slug) : [UNREVEALED]));
+  }
+  return revealMemo.get(p.path);
+}
+const revealAttrFor = (p) => ` data-reveal="${revealSlugs(p).join(" ")}" data-reveal-for="${readerWikiUrl(p)}"`;
+const revealAttr = (p) => (gatedSummary(p) ? revealAttrFor(p) : "");
+// Overview pages repeat a character's "> " line whether or not she also has an Intro line.
+const isOverview = (p) => /(^|\/)index(-[^/]*)?\.md$/.test(p.rel);
+const repeatsSummary = (p) => !!p && p.section === "characters" && !isOverview(p) && !!p.summary;
+// In the "New in this chapter" box: shown when the character's summary is out by this chapter.
+const mainOrder = new Map(main.map((c, i) => [c.slug, i]));
+function summaryShownIn(ch, c) {
+  if (!gatedSummary(ch.page) || !ch.page.reveal) return true; // she's on this chapter's page
+  const s = revealSlugs(ch.page)[0];
+  return s === c.slug || (mainOrder.has(s) && mainOrder.has(c.slug) && mainOrder.get(s) <= mainOrder.get(c.slug));
+}
+// Items on a wiki overview page (characters/index.md, the wiki's home) that link to a character and
+// describe her: held back the same way as her summary.
+function gateCharacterItems(html) {
+  return html.replace(/<li>([\s\S]*?)<\/li>/g, (li, inner) => {
+    const m = inner.match(/href="[^"]*characters\/([a-z0-9-]+)\.html"/);
+    const page = m && characterPageBySlug.get(m[1]);
+    if (!repeatsSummary(page)) return li;
+    const rest = inner.replace(/<a [^>]*>[\s\S]*?<\/a>/, "").replace(/<[^>]+>/g, "").replace(/[\s:—–-]+/g, "");
+    return rest.length > 2 ? `<li${revealAttrFor(page)}>${inner}</li>` : li;
+  });
+}
+const characterPageBySlug = new Map(readerWiki.filter((p) => p.section === "characters").map((p) => [p.slug, p]));
+
 const ICONS = {
   shelf: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v16M9 4v16M14 5l4 15M3 20h18"/></svg>',
   type: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7V5h16v2M9 19h6M12 5v14"/></svg>',
@@ -446,6 +491,7 @@ const settingsPanel = `
       <button data-set="shield" data-value="on">On</button>
       <button data-set="shield" data-value="off">Off</button>
     </div>
+    <button type="button" class="setting-link" data-forget-peeks>Forget what I've peeked at</button>
   </div>
   <div class="setting">
     <span class="setting-label">Character cards</span>
@@ -692,7 +738,7 @@ function introBox(c, newIds, povInfo) {
   if (!showPov && !newcomers.length && !chapterIntro) return "";
   const charLink = (ch, label) => `<a class="char" href="${ch.url}" data-char="${ch.id}">${esc(label)}</a>`;
   const povChar = povInfo?.id && characterById.get(povInfo.id);
-  const about = povChar ? [povChar.species, povChar.summary].filter(Boolean).join(" · ") : "";
+  const about = povChar ? [povChar.species, summaryShownIn(povChar, c) ? povChar.summary : ""].filter(Boolean).join(" · ") : "";
   const storyHtml = chapterIntro ? `<p class="intro-story">${chapterIntro}</p>` : "";
   const povHtml = showPov
     ? `<div class="intro-row">
@@ -706,7 +752,7 @@ function introBox(c, newIds, povInfo) {
       <p class="intro-label">New in this chapter</p>
       <ul class="intro-new">${newcomers
         .slice(0, 8)
-        .map((ch) => `<li>${charLink(ch, ch.name)}${ch.species ? ` <span class="intro-species">${ch.species}</span>` : ""}${ch.summary ? `<span class="intro-summary">${ch.summary}</span>` : ""}</li>`)
+        .map((ch) => `<li>${charLink(ch, ch.name)}${ch.species ? ` <span class="intro-species">${ch.species}</span>` : ""}${ch.summary && summaryShownIn(ch, c) ? `<span class="intro-summary">${ch.summary}</span>` : ""}</li>`)
         .join("")}</ul>
     </div>`
     : "";
@@ -757,11 +803,25 @@ const htmlToText = (html) =>
     .replace(/\n\s*/g, "\n")
     .trim();
 
+// What search may match on a public wiki page: never a character's "> " line, nor an overview page's
+// lines that repeat one (both held back until revealed).
+function searchSource(p) {
+  let src = stripAuthorNotes(p.src, config).replace(/^#\s+.+\n?/m, "");
+  if (p.section === "characters") src = src.replace(/^>\s+.+\n?/m, "");
+  if (isOverview(p)) {
+    src = src.split("\n").filter((line) => {
+      const m = /^\s*[-*]\s/.test(line) && line.match(/\]\(([^)#\s]+\.md)/);
+      return !(m && repeatsSummary(characterPageBySlug.get(kebab(posix.basename(m[1], ".md")))));
+    }).join("\n");
+  }
+  return src;
+}
+
 function searchIndex() {
   const none = { link: () => null, image: () => null };
   return [
     ...chapters.map((c) => ({ k: "chapter", t: c.title, l: c.label, u: `${c.slug}.html`, x: htmlToText(renderMarkdown(c.src, none)) })),
-    ...readerWiki.map((p) => ({ k: "wiki", t: p.title, l: sectionTitle(p.section), u: readerWikiUrl(p), ...(p.section === "characters" && appearances.get(p.slug) ? { a: appearances.get(p.slug) } : {}), x: htmlToText(renderMarkdown(stripAuthorNotes(p.src, config).replace(/^#\s+.+\n?/m, ""), none)) })),
+    ...readerWiki.map((p) => ({ k: "wiki", t: p.title, l: sectionTitle(p.section), u: readerWikiUrl(p), ...(p.section === "characters" && appearances.get(p.slug) ? { a: appearances.get(p.slug) } : {}), x: htmlToText(renderMarkdown(searchSource(p), none)) })),
   ];
 }
 
@@ -884,7 +944,7 @@ function wikiPlaces() {
 function extrasData() {
   const shuffle = readShuffle();
   return {
-    characters: characters.map((ch) => ({ id: ch.id, name: ch.name, species: shortSpecies(ch.species), intro: plainText(ch.summary), url: ch.url, a: appearances.get(ch.id) || [] })),
+    characters: characters.map((ch) => ({ id: ch.id, name: ch.name, species: shortSpecies(ch.species), intro: gatedSummary(ch.page) && ch.page.reveal ? "" : plainText(ch.summary), url: ch.url, a: appearances.get(ch.id) || [] })),
     speakers: quiz.speakers,
     quiz: quiz.lines,
     places: (() => {
@@ -1043,13 +1103,14 @@ function wikiDirectory(pages, base, hrefFor, intro, shielded = false) {
     <ul class="wiki-grid">${bySection
       .get(s)
       .sort((a, b) => a.title.localeCompare(b.title))
-      .map(
-        (p) => `
-      <li data-filter-text="${esc((p.title + " " + p.summary).toLowerCase())}"${shielded ? appearsAttr(p) : ""}><a class="wiki-card" href="${hrefFor(p)}">
+      .map((p) => {
+        const gated = shielded && gatedSummary(p);
+        return `
+      <li data-filter-text="${esc((p.title + (gated ? "" : " " + p.summary)).toLowerCase())}"${shielded ? appearsAttr(p) : ""}><a class="wiki-card" href="${hrefFor(p)}">
         <span class="wiki-card-title">${esc(p.title)}</span>
-        ${p.summary ? `<span class="wiki-card-summary">${renderInlineSummary(p.summary)}</span>` : ""}
-      </a></li>`
-      )
+        ${p.summary ? `<span class="wiki-card-summary"${gated ? revealAttr(p) : ""}>${renderInlineSummary(p.summary)}</span>` : ""}
+      </a></li>`;
+      })
       .join("")}
     </ul>
   </section>`
@@ -1063,12 +1124,13 @@ const renderInlineSummary = (s) => renderMarkdown(s, { link: () => null }).repla
 
 function wikiBody(page, src, { link, image }, reader = false) {
   let body = src.replace(/^#\s+.+\n?/m, "").replace(/^>\s+.+\n?/m, "");
-  if (reader) body = body.replace(/^\*\*Reader summary:\*\*.*\n?/m, "").replace(/^-\s*(?:Reader\s+)?Intro:.*\n?/im, "");
+  if (reader) body = body.replace(/^\*\*Reader summary:\*\*.*\n?/m, "").replace(/^-\s*(?:Reader\s+)?Intro:.*\n?/im, "").replace(/^-\s*(?:\*\*)?Reveal:.*\n?/im, "");
+  const ledeAttr = reader ? revealAttr(page) : "";
   if (reader && page.readerSummary) page = { ...page, summary: page.readerSummary };
   return `
   <header class="wiki-head">
     <h1 class="wiki-title">${esc(page.title)}</h1>
-    ${page.summary ? `<p class="wiki-lede">${renderMarkdown(page.summary, { link }).replace(/^<p>|<\/p>\s*$/g, "")}</p>` : ""}
+    ${page.summary ? `<p class="wiki-lede"${ledeAttr}>${renderMarkdown(page.summary, { link }).replace(/^<p>|<\/p>\s*$/g, "")}</p>` : ""}
   </header>
   <article class="wiki-body">
 ${renderMarkdown(body, { link, image })}
@@ -1081,9 +1143,14 @@ function readerWikiPage(page) {
   const body = `
 <main class="wiki"${appearsAttr(page)}>
   <nav class="crumbs" aria-label="Breadcrumb"><a href="../index.html">Wiki</a><span aria-hidden="true">›</span><span>${esc(sectionTitle(page.section))}</span></nav>
-  ${wikiBody(page, stripAuthorNotes(page.src, config), { link: linkResolver(page.path, base, "reader"), image: imageResolver(page.path, base, "reader") }, true)}
+  ${(() => {
+    const html = wikiBody(page, stripAuthorNotes(page.src, config), { link: linkResolver(page.path, base, "reader"), image: imageResolver(page.path, base, "reader") }, true);
+    return isOverview(page) ? gateCharacterItems(html) : html;
+  })()}
 </main>`;
-  return layout({ title: `${page.title} · ${config.title} wiki`, description: page.summary || page.title, base, body, bodyClass: "page-wiki", current: "wiki" });
+  // The description is in the page's source: never a summary that's held back.
+  const description = gatedSummary(page) ? `${page.title} · ${config.title} wiki` : page.readerSummary || page.summary || page.title;
+  return layout({ title: `${page.title} · ${config.title} wiki`, description, base, body, bodyClass: "page-wiki", current: "wiki" });
 }
 
 function readerWikiIndex() {
@@ -1131,7 +1198,7 @@ function wikiHome(base) {
     ${lede}
   </header>
   <article class="wiki-body wiki-home">
-${renderMarkdown(stripAuthorNotes(md, config), { link: linkResolver(page.path, base, "reader"), image: imageResolver(page.path, base, "reader") })}
+${gateCharacterItems(renderMarkdown(stripAuthorNotes(md, config), { link: linkResolver(page.path, base, "reader"), image: imageResolver(page.path, base, "reader") }))}
   </article>`;
 }
 
@@ -1175,8 +1242,10 @@ function codexPage(base = "") {
     const a = appearances.get(e.id) || [];
     const first = a.length && chapterBySlug.get(a[0]);
     const also = (e.names || []).filter((n) => n !== e.name && !/^the /.test(n) && n.toLowerCase() !== e.name.toLowerCase().replace(/^the /, ""));
-    const summary = e.kind === "Character" ? [e.species, e.summary].filter(Boolean).join(" · ") : esc(e.summary || "");
-    const text = [e.name, e.kind, ...(e.names || []), plainText(summary)].join(" ").toLowerCase();
+    const gated = e.kind === "Character" && gatedSummary(e.page);
+    const said = gated && e.summary ? `<span${revealAttr(e.page)}>${e.summary}</span>` : e.summary;
+    const summary = e.kind === "Character" ? [e.species, said].filter(Boolean).join(" · ") : esc(e.summary || "");
+    const text = [e.name, e.kind, ...(e.names || []), plainText(gated ? e.species || "" : summary)].join(" ").toLowerCase();
     return `
       <li data-filter-text="${esc(text)}"${a.length ? ` data-appears="${a.join(" ")}"` : ""}><a class="wiki-card codex-card" href="${base}${e.url}">
         <span class="wiki-card-title">${esc(e.name)}</span>
@@ -1634,7 +1703,8 @@ if (extrasCfg.enabled) {
   write("extras.json", JSON.stringify(extrasData()));
 }
 write("characters.json", JSON.stringify(Object.fromEntries([
-  ...characters.map(({ id, name, species, summary, image, url }) => [id, { name, species, summary, image, url }]),
+  // r: the chapters that reveal a held-back summary (the card shows it once one has been read).
+  ...characters.map(({ id, page, name, species, summary, image, url }) => [id, { name, species, summary, image, url, ...(gatedSummary(page) && summary ? { r: revealSlugs(page) } : {}) }]),
   ...codex.map(({ id, name, kind, summary, url }) => [id, { name, species: kind, summary: esc(summary), url }]),
 ])));
 // The codex is the wiki's front page now; codex.html only forwards there.

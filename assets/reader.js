@@ -8,6 +8,14 @@
   const load = (key) => { try { return JSON.parse(localStorage.getItem(key) || "{}"); } catch (e) { return {}; } };
   const save = (key, val) => { try { localStorage.setItem(key, JSON.stringify(val)); } catch (e) {} };
 
+  // Peeks past the spoiler shield ("Show anyway", "tap to peek", "tap to show") are remembered per
+  // title, by the address of the page they're about, so a peek holds on every page and visit.
+  const PEEK_KEY = BOOK ? `spoiler-peeks:${BOOK}` : "spoiler-peeks";
+  const peeks = load(PEEK_KEY);
+  const peeked = (path) => !!(path && peeks[path]);
+  const rememberPeek = (path) => { if (path) { peeks[path] = 1; save(PEEK_KEY, peeks); } };
+  const pathOf = (href) => { try { return new URL(href, location.href).pathname; } catch (e) { return ""; } };
+
   // ---------- Reading preferences ----------
   const saved = load(PREFS_KEY);
   // Version 2 made sans the default. Older saved settings always held the old default (serif), so
@@ -128,6 +136,7 @@
     if (prefs.cards === "off") return;
     const info = (await loadCards())[name.dataset.char];
     if (!info) { location.href = name.href; return; }
+    const hidden = info.r && info.summary && !peeked(pathOf(name.getAttribute("href"))) && !(await shield.met(info.r));
     closeCard();
     card = document.createElement("div");
     card.className = "char-card";
@@ -138,7 +147,7 @@
       <div class="char-card-body">
         <p class="char-card-name"></p>
         ${info.species ? `<p class="char-card-species">${info.species}</p>` : ""}
-        ${info.summary ? `<p class="char-card-summary">${info.summary}</p>` : ""}
+        ${info.summary ? `<p class="char-card-summary${hidden ? " unrevealed" : ""}"${hidden ? ` data-reveal-for="${name.getAttribute("href")}" title="Spoiler: tap to show"` : ""}>${info.summary}</p>` : ""}
         <a class="char-card-link" href="${name.getAttribute("href")}">Open wiki page →</a>
       </div>`;
     card.querySelector(".char-card-name").textContent = info.name;
@@ -179,7 +188,7 @@
     // Wiki directory: unmet characters become a "not met yet" card until tapped.
     let hidden = 0;
     for (const li of document.querySelectorAll("li[data-appears]")) {
-      const ok = li.dataset.revealed || (await shield.met(li.dataset.appears.split(" ")));
+      const ok = li.dataset.revealed || peeked(pathOf(li.querySelector("a")?.getAttribute("href"))) || (await shield.met(li.dataset.appears.split(" ")));
       li.classList.toggle("unmet", !ok);
       if (!ok) hidden++;
     }
@@ -192,7 +201,7 @@
     // A character's own page: a veil until she's met.
     const page = document.querySelector("main.wiki[data-appears]");
     if (page && !page.dataset.revealed) {
-      const ok = await shield.met(page.dataset.appears.split(" "));
+      const ok = peeked(location.pathname) || (await shield.met(page.dataset.appears.split(" ")));
       let veil = document.getElementById("spoiler-veil");
       if (!ok && !veil) {
         const order = await shield.ready;
@@ -201,7 +210,7 @@
         veil.id = "spoiler-veil";
         veil.className = "spoiler-veil";
         veil.innerHTML = `<p class="veil-title">Spoiler shield</p><p>${page.dataset.veil || "You haven't reached the chapter where this character first appears yet."}</p><div class="veil-actions"><a class="btn btn-primary" href="${siteRoot}${first}.html">Go to that chapter</a><button class="btn btn-ghost" type="button">Show anyway</button></div>`;
-        veil.querySelector("button").addEventListener("click", () => { page.dataset.revealed = "1"; veil.remove(); page.classList.remove("veiled"); });
+        veil.querySelector("button").addEventListener("click", () => { rememberPeek(location.pathname); page.dataset.revealed = "1"; veil.remove(); page.classList.remove("veiled"); });
         page.prepend(veil);
         page.classList.add("veiled");
         if (!order.main.includes(first) && !order.extras.includes(first)) veil.querySelector("a").remove();
@@ -210,14 +219,45 @@
         page.classList.remove("veiled");
       }
     }
+    // Summaries that would give a secret away (data-reveal): blurred until the chapter that reveals them.
+    for (const el of document.querySelectorAll("[data-reveal]")) {
+      const ok = el.dataset.revealed || peeked(pathOf(siteRoot + el.dataset.revealFor)) || (await shield.met(el.dataset.reveal.split(" ")));
+      el.classList.toggle("unrevealed", !ok);
+      if (ok) el.removeAttribute("title"); else el.title = "Spoiler: tap to show";
+    }
   }
   document.addEventListener("click", (e) => {
+    const hidden = e.target.closest(".unrevealed");
+    if (hidden) {
+      e.preventDefault();
+      e.stopPropagation();
+      // A summary in a card that's itself still "not met yet" waits for the card's own peek.
+      const li = hidden.closest("li.unmet");
+      if (li) { li.dataset.revealed = "1"; li.classList.remove("unmet"); rememberPeek(pathOf(li.querySelector("a")?.getAttribute("href"))); }
+      hidden.dataset.revealed = "1";
+      hidden.classList.remove("unrevealed");
+      hidden.removeAttribute("title");
+      rememberPeek(hidden.dataset.revealFor ? pathOf((hidden.closest(".char-card") ? "" : siteRoot) + hidden.dataset.revealFor) : "");
+      return;
+    }
     const li = e.target.closest("li.unmet");
     if (!li) return;
     e.preventDefault();
     li.dataset.revealed = "1";
     li.classList.remove("unmet");
+    rememberPeek(pathOf(li.querySelector("a")?.getAttribute("href")));
   }, true);
+  // "Forget what I've peeked at" in the reading settings.
+  document.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-forget-peeks]");
+    if (!btn) return;
+    for (const k of Object.keys(peeks)) delete peeks[k];
+    save(PEEK_KEY, peeks);
+    document.querySelectorAll("[data-revealed]").forEach((el) => delete el.dataset.revealed);
+    btn.textContent = "Forgotten";
+    setTimeout(() => (btn.textContent = "Forget what I've peeked at"), 1500);
+    applyShield();
+  });
   applyShield();
   document.addEventListener("prefs:change", applyShield);
 

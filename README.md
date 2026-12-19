@@ -30,7 +30,12 @@ encrypted in the build (PBKDF2 + AES-256-GCM) and only open with the author pass
 - "Latest updates" on the wiki's front page: the 10 most recently created or revised public wiki pages
   (`wikiUpdates.show` in `site.config.json` changes the number). A page counts as revised when its
   reader-visible text changes.
-- A spoiler shield for characters and codex entries not met yet
+- A spoiler shield for characters and codex entries not met yet. A character page's `> ` summary line is
+  held back (blurred, tap to show) until the chapter that reveals it: the chapter named on a
+  `- Reveal: Ch. 12` line on the page, else the character's first appearance. An `- Intro:` line is
+  written for readers and always shows. Peeks are remembered in the browser, per title; "Forget what
+  I've peeked at" under the T button clears them. "## Spoilers" and "## Notes for writers" sections
+  never reach readers.
 - Illustrations between paragraphs, search, "Latest updates" and "What changed" pages. "What changed" lists
   every revision of a chapter, newest first, from the text repository's git history (one revision per day;
   edits readers can't see, such as the author note, don't count)

@@ -1191,3 +1191,10 @@ main.wiki.interactive { max-width: 1160px; }
 .interactive-open { margin: 10px 0 0; font-family: var(--sans); font-size: 13px; text-align: right; }
 .interactive-open a { color: var(--muted); }
 main.wiki.interactive.veiled .interactive-frame, main.wiki.interactive.veiled .interactive-open { display: none; }
+
+/* ---------- Summaries held back until revealed (data-reveal) ---------- */
+.unrevealed { filter: blur(5px); opacity: .55; cursor: pointer; user-select: none; transition: filter .15s, opacity .15s; }
+.unrevealed:hover { opacity: .7; }
+li.unrevealed { list-style-position: inside; }
+.setting-link { justify-self: start; margin-top: 2px; padding: 0; border: 0; background: none; font: 12px/1.4 var(--sans); color: var(--muted); text-decoration: underline; cursor: pointer; }
+.setting-link:hover { color: var(--text); }
