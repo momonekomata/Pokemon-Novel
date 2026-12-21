@@ -90,6 +90,11 @@ closing tag, and Markdown inside renders as usual, pictures (`![[file.png|Captio
 Curly quotes and character links are not applied inside `<script>` or `<style>`, and search skips
 them. Wiki pages, summaries and intros still show raw HTML as text.
 
+A chapter that holds the comment `<!-- no character links -->` (anywhere; comments are never shown)
+names people without linking them: no character cards to tap, no "met" for the spoiler shield, and
+no point-of-view card in the chapter's opening box. Use it for a chapter under the characters' old
+names, such as a prologue set before the story's world, where a card would give away who they become.
+
 ## Interactive pages
 
 A self-contained `.html` page (a seating chart, a map, a family tree) goes in a `pages/` folder: in a

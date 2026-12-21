@@ -95,9 +95,13 @@ const speciesOf = (src) => {
 };
 const characterPool = wiki.filter((p) => p.section === "characters" && config.wiki.readerSections.includes("characters") && SPECIES_RE.test(p.src) && !(config.wiki.readerExclude || []).includes(p.rel));
 const mentionedOnPage = new Set();
+// A chapter holding the comment <!-- no character links --> names people without linking them: no
+// character cards, no "met" for the spoiler shield, no point-of-view card (a prologue under the
+// characters' old names, say). Its text is otherwise published as usual.
+const charLinksOff = (c) => /<!--\s*no character links\s*-->/i.test(c.src);
 {
   const poolIndex = buildNameIndex(characterPool.map((p) => ({ id: p.slug, name: p.title })), cardConfig);
-  for (const c of chapters) linkCharacters(c.src, poolIndex, () => "", mentionedOnPage);
+  for (const c of chapters) if (!charLinksOff(c)) linkCharacters(c.src, poolIndex, () => "", mentionedOnPage);
 }
 const readerWiki = wiki.filter((p) => isReaderPage(p, config) || (characterPool.includes(p) && mentionedOnPage.has(p.slug)));
 const readerWikiPaths = new Set(readerWiki.map((p) => p.path));
@@ -766,8 +770,11 @@ function chapterPage(c, prev, next) {
       ? `<a class="nav-link ${rel}" href="${ch.slug}.html" rel="${rel}">${rel === "prev" ? ICONS.left : ""}<span><small>${rel === "prev" ? "Previous" : "Next"}</small>${esc(ch.title)}</span>${rel === "next" ? ICONS.right : ""}</a>`
       : "";
   const end = `<a class="nav-link next" href="index.html#chapters"><span><small>The end — for now</small>Back to contents</span>${ICONS.list}</a>`;
-  const proseHtml = linkCharacters(renderMarkdown(c.src, { link: linkResolver(c.path, "", "reader"), image: imageResolver(c.path, "", "reader"), rawHtml: true }), codexIndex, (id) => entryById.get(id)?.url || `wiki/characters/${id}.html`, seen);
-  const povInfo = introCfg.enabled === false ? null : povFor(c);
+  const prose = renderMarkdown(c.src, { link: linkResolver(c.path, "", "reader"), image: imageResolver(c.path, "", "reader"), rawHtml: true });
+  const linksOff = charLinksOff(c);
+  const proseHtml = linksOff ? prose : linkCharacters(prose, codexIndex, (id) => entryById.get(id)?.url || `wiki/characters/${id}.html`, seen);
+  const povFound = introCfg.enabled === false ? null : povFor(c);
+  const povInfo = povFound && linksOff ? { ...povFound, id: null } : povFound;
   if (povInfo?.id) seen.add(povInfo.id); // told from her eyes counts as meeting her, even if her name never appears
   const newIds = [...seen].filter((id) => !appearances.has(id));
   const intro = introCfg.enabled === false ? "" : introBox(c, newIds, povInfo);
