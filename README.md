@@ -73,6 +73,23 @@ second title the front page becomes a shelf of titles, each title gets its own f
 reading progress, spoiler shield, extras and author area. The main title's cover is `"cover"` in
 `site.config.json`; the shelf's heading is `"library": {"title", "subtitle"}`.
 
+## HTML in chapters
+
+A chapter may carry raw HTML: a `<details>` toggle, a small styled figure, even a `<script>`. It is
+published as HTML, so it works on the page. Leave a blank line after an opening tag and before its
+closing tag, and Markdown inside renders as usual, pictures (`![[file.png|Caption]]`) included:
+
+```html
+<details><summary>Show paper titles</summary>
+
+![[Seating_with_papers.png|Seating on the bus]]
+
+</details>
+```
+
+Curly quotes and character links are not applied inside `<script>` or `<style>`, and search skips
+them. Wiki pages, summaries and intros still show raw HTML as text.
+
 ## Interactive pages
 
 A self-contained `.html` page (a seating chart, a map, a family tree) goes in a `pages/` folder: in a

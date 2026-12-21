@@ -766,7 +766,7 @@ function chapterPage(c, prev, next) {
       ? `<a class="nav-link ${rel}" href="${ch.slug}.html" rel="${rel}">${rel === "prev" ? ICONS.left : ""}<span><small>${rel === "prev" ? "Previous" : "Next"}</small>${esc(ch.title)}</span>${rel === "next" ? ICONS.right : ""}</a>`
       : "";
   const end = `<a class="nav-link next" href="index.html#chapters"><span><small>The end — for now</small>Back to contents</span>${ICONS.list}</a>`;
-  const proseHtml = linkCharacters(renderMarkdown(c.src, { link: linkResolver(c.path, "", "reader"), image: imageResolver(c.path, "", "reader") }), codexIndex, (id) => entryById.get(id)?.url || `wiki/characters/${id}.html`, seen);
+  const proseHtml = linkCharacters(renderMarkdown(c.src, { link: linkResolver(c.path, "", "reader"), image: imageResolver(c.path, "", "reader"), rawHtml: true }), codexIndex, (id) => entryById.get(id)?.url || `wiki/characters/${id}.html`, seen);
   const povInfo = introCfg.enabled === false ? null : povFor(c);
   if (povInfo?.id) seen.add(povInfo.id); // told from her eyes counts as meeting her, even if her name never appears
   const newIds = [...seen].filter((id) => !appearances.has(id));
@@ -796,6 +796,7 @@ ${proseHtml}
 // the search page and searches it in the browser.
 const htmlToText = (html) =>
   html
+    .replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, "")
     .replace(/<(p|li|h\d|tr|blockquote|figure|div|section)\b[^>]*>/gi, "\n")
     .replace(/<[^>]+>/g, "")
     .replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&")
@@ -820,7 +821,7 @@ function searchSource(p) {
 function searchIndex() {
   const none = { link: () => null, image: () => null };
   return [
-    ...chapters.map((c) => ({ k: "chapter", t: c.title, l: c.label, u: `${c.slug}.html`, x: htmlToText(renderMarkdown(c.src, none)) })),
+    ...chapters.map((c) => ({ k: "chapter", t: c.title, l: c.label, u: `${c.slug}.html`, x: htmlToText(renderMarkdown(c.src, { ...none, rawHtml: true })) })),
     ...readerWiki.map((p) => ({ k: "wiki", t: p.title, l: sectionTitle(p.section), u: readerWikiUrl(p), ...(p.section === "characters" && appearances.get(p.slug) ? { a: appearances.get(p.slug) } : {}), x: htmlToText(renderMarkdown(searchSource(p), none)) })),
   ];
 }
