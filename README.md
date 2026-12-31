@@ -9,8 +9,8 @@ its illustrations in Google Drive; nothing from either is committed here.
 ## How it's built
 
 `.github/workflows/cloudflare.yml` checks out the text, downloads the illustrations, builds the site
-with `scripts/build.mjs` and uploads it to Cloudflare Pages. It runs after each push to the text
-repository, after each push here, every 6 hours, and on demand. A copy can also run on a NAS
+with `scripts/build.mjs` and uploads it to Cloudflare Pages. It checks for changes about once an hour,
+and also runs after each push here and on demand (Actions, "Run workflow"). A copy can also run on a NAS
 (`docker-compose.yml`, `nas/`).
 
 What gets published is set in `site.config.json`: which wiki sections are public, which headings and
