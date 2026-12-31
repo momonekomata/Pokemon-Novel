@@ -4,9 +4,15 @@ name: Sync from Drive and publish to Cloudflare
 # site.config.json says "source": "vault"), builds the site and uploads it to Cloudflare Pages. Nothing
 # here depends on the NAS.
 #
-# When it runs: right after a push to the vault (the vault's own workflow sends "vault-updated"), after
-# a push to this repository's main branch, on demand, and every 6 hours as a safety net (and to pick
-# up new illustrations in Drive, which nothing announces).
+# When it runs: about hourly (rebuilding only when the text, the illustrations or this code changed, or
+# on the day's first check), after a push to this repository's main branch, and on demand: Actions >
+# this workflow > "Run workflow", which always rebuilds. The vault no longer calls after every push,
+# because its jobs use up a private repository's minutes; "vault-updated" stays for its manual button.
+#
+# Two slots an hour, because GitHub starts scheduled runs late and skips many of them (the old 6-hourly
+# check ran 2 or 3 times a day instead of 4). A check that finds nothing new takes under a minute, and
+# this repository is public, so its minutes are free. GitHub also turns schedules off in a public
+# repository after 60 days without a commit; re-enable the workflow in the Actions tab if that happens.
 on:
   workflow_dispatch:
   repository_dispatch:
@@ -14,7 +20,7 @@ on:
   push:
     branches: [main]
   schedule:
-    - cron: "23 */6 * * *"
+    - cron: "13,43 * * * *"
 
 permissions:
   contents: read
