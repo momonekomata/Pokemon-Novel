@@ -9,7 +9,7 @@ its illustrations in Google Drive; nothing from either is committed here.
 ## How it's built
 
 `.github/workflows/cloudflare.yml` checks out the text, downloads the illustrations, builds the site
-with `scripts/build.mjs` and uploads it to Cloudflare Pages. It checks for changes about once an hour,
+with `scripts/build.mjs` and uploads it to Cloudflare Pages. It checks for changes every hour (`timer/`),
 and also runs after each push here and on demand (Actions, "Run workflow"). A copy can also run on a NAS
 (`docker-compose.yml`, `nas/`).
 

@@ -4,23 +4,25 @@ name: Sync from Drive and publish to Cloudflare
 # site.config.json says "source": "vault"), builds the site and uploads it to Cloudflare Pages. Nothing
 # here depends on the NAS.
 #
-# When it runs: about hourly (rebuilding only when the text, the illustrations or this code changed, or
-# on the day's first check), after a push to this repository's main branch, and on demand: Actions >
-# this workflow > "Run workflow", which always rebuilds. The vault no longer calls after every push,
-# because its jobs use up a private repository's minutes; "vault-updated" stays for its manual button.
-#
-# Two slots an hour, because GitHub starts scheduled runs late and skips many of them (the old 6-hourly
-# check ran 2 or 3 times a day instead of 4). A check that finds nothing new takes under a minute, and
-# this repository is public, so its minutes are free. GitHub also turns schedules off in a public
-# repository after 60 days without a commit; re-enable the workflow in the Actions tab if that happens.
+# When it runs: every hour, started by a small Cloudflare timer (timer/worker.js); after a push to this
+# repository's main branch; and on demand with Actions > this workflow > "Run workflow". The hourly
+# check rebuilds only when the text, the illustrations or this code changed, or when it is the day's first.
+# The vault no longer calls after every push, because its jobs use up a private repository's minutes;
+# "vault-updated" stays for its manual button. GitHub's own timer is only a fallback: it starts late and
+# skips most of its runs. This repository is public, so its minutes are free.
 on:
   workflow_dispatch:
+    inputs:
+      force:
+        description: Rebuild even if nothing changed
+        type: boolean
+        default: true
   repository_dispatch:
     types: [vault-updated]
   push:
     branches: [main]
   schedule:
-    - cron: "13,43 * * * *"
+    - cron: "23 */6 * * *"
 
 permissions:
   contents: read
@@ -113,7 +115,7 @@ jobs:
           # The text's file dates, plus the loose pages (site-files/ and pages/ folders), which have none.
           pages="$(cd content && find . -type f \( -path '*/site-files/*' -o -path '*/pages/*' \) -print0 | sort -z | xargs -0 -r sha256sum | sha256sum | cut -c1-64)"
           stamp="$(sha256sum content/.drive-meta.json | cut -c1-64) ${pages} ${GITHUB_SHA} $(date -u +%F)"
-          if [ "${{ github.event_name }}" != "workflow_dispatch" ] && [ -f data/.last-publish ] && [ "$(cat data/.last-publish)" = "$stamp" ]; then
+          if [ "${{ inputs.force }}" != "true" ] && [ -f data/.last-publish ] && [ "$(cat data/.last-publish)" = "$stamp" ]; then
             echo "Nothing changed since the last publish."
             echo "changed=false" >> "$GITHUB_OUTPUT"
           else
